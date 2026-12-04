@@ -4,7 +4,7 @@ A rules-based allocation bot across Turkish and US assets, run live on paper mon
 next to my own discretionary decisions. Updated every weekday night by GitHub Actions,
 published on a public dashboard (Netlify).
 
-**Dashboard:** _add Netlify URL here_ · **Start:** 2026-12-03 · **Capital:** 100,000 TRY (virtual)
+**Dashboard:** https://tr-paper-trading-bot.netlify.app · **Start:** 2026-12-03 · **Capital:** 100,000 TRY (virtual)
 
 ## Why
 A TRY-based investor's main risk is not stock selection but currency and inflation:

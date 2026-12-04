@@ -27,7 +27,7 @@ jobs:
       - run: python -m pytest -q
       - name: Run bot
         env:
-          SITE_URL: ${{ vars.SITE_URL }}
+          SITE_URL: https://tr-paper-trading-bot.netlify.app
         run: python -m bot.run
       - name: Commit new state
         run: |
