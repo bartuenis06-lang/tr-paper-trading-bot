@@ -15,7 +15,7 @@ def _download(tickers, start, end=None, tries=3):
     for i in range(tries):
         try:
             d = yf.download(tickers, start=start, end=end, auto_adjust=False,
-                            progress=False, group_by="column", threads=True)
+                            progress=False, group_by="column", threads=False)
             px = d["Adj Close"]
             if not px.empty and px.notna().any().all():
                 return px
