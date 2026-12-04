@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bot vs Sen — Çok Varlıklı Paper Trading</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#191919;--ink2:#666;--line:#e6e6e6;
+ --bot:#257de0;--user:#f47230;--bist:#00b894;--spx:#6a4ce2;--cash:#8a8a8a;--good:#008a17;--bad:#d03b3b}
+@media (prefers-color-scheme:dark){:root{--bg:#121212;--card:#1c1c1c;--ink:#efefef;--ink2:#9c9c9c;--line:#2e2e2e;
+ --bot:#338ced;--user:#e76624;--bist:#00a888;--spx:#9887ef;--cash:#8a8a8a;--good:#3cc05a;--bad:#eb6263}}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+main{max-width:1180px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:0 0 12px}h3{font-size:14px;margin:16px 0 8px}
+.sub{color:var(--ink2);font-size:13px}.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin:14px 0}
+.grid{display:grid;gap:12px}.g5{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}.g2{grid-template-columns:repeat(auto-fit,minmax(420px,1fr))}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;border-top:3px solid var(--c,var(--line))}
+.tile .lbl{color:var(--ink2);font-size:12px}.tile .val{font-size:20px;font-weight:650;margin-top:2px}.tile .chg{font-size:13px}
+.pos{color:var(--good)}.neg{color:var(--bad)}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right}
+th:first-child,td:first-child{text-align:left;white-space:nowrap}th{color:var(--ink2);font-weight:600}
+.chart{position:relative;height:300px}.small{height:200px}
+.note{background:color-mix(in srgb,var(--bot) 8%,var(--card));border-left:3px solid var(--bot);padding:10px 12px;border-radius:6px;margin:8px 0;font-size:13px}
+.warn{border-left-color:var(--user);background:color-mix(in srgb,var(--user) 8%,var(--card))}
+form .row{display:grid;grid-template-columns:1fr 90px;gap:8px;align-items:center;margin:4px 0}
+input{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);width:100%}
+button{font:inherit;padding:8px 14px;border-radius:6px;border:0;background:var(--bot);color:#fff;cursor:pointer;font-weight:600}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;border:1px solid var(--line)}
+.yes{color:var(--good);border-color:var(--good)}.no{color:var(--ink2)}
+details summary{cursor:pointer;color:var(--ink2)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--ink2);margin-bottom:6px}
+.legend span::before{content:"";display:inline-block;width:14px;height:3px;background:var(--c);margin-right:6px;vertical-align:middle}
+.legend span.dash::before{background:repeating-linear-gradient(90deg,var(--c) 0 4px,transparent 4px 7px)}
+</style>
+</head>
+<body><main>
+<header>
+  <h1>Bot vs Sen <span class="sub">— çok varlıklı paper trading (sanal para)</span></h1>
+  <div class="sub" id="meta">Yükleniyor…</div>
+</header>
+
+<section class="grid g5" id="tiles"></section>
+
+<section class="card">
+  <h2>Portföy değeri (TL)</h2>
+  <div class="legend" id="legend"></div>
+  <div class="chart"><canvas id="valueChart"></canvas></div>
+  <h3>Zirveden düşüş</h3>
+  <div class="chart small"><canvas id="ddChart"></canvas></div>
+</section>
+
+<section class="grid g2">
+  <div class="card">
+    <h2>Botun güncel önerisi</h2>
+    <div id="signalNote"></div>
+    <table id="signalTable"></table>
+    <details><summary>Bot nasıl karar veriyor?</summary><div class="sub" id="rules"></div></details>
+  </div>
+  <div class="card">
+    <h2>Pozisyonlar</h2>
+    <table id="posTable"></table>
+    <div class="sub" id="pendingBox"></div>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Emir ver (senin portföyün)</h2>
+  <div class="sub">Portföyünün <b>tamamı için hedef dağılımı</b> gir (toplam %100). Emir, verildiği günden (İstanbul saati) sonraki ilk işlem gününün kapanış fiyatından gerçekleşir. Gerçekleşmeden önce verilen yeni emir eskisinin yerine geçer.</div>
+  <form id="orderForm">
+    <div id="orderRows"></div>
+    <div class="row"><b>Toplam</b><b id="sum">0%</b></div>
+    <div class="row"><input id="note" placeholder="Not (isteğe bağlı): neden bu kararı verdin?" maxlength="200"><span></span></div>
+    <div class="row"><input id="pw" type="password" placeholder="İşlem şifresi" autocomplete="current-password"><button type="submit">Emri gönder</button></div>
+    <div class="row"><span><button type="button" class="ghost" id="copyBot">Botun önerisini kopyala</button> <button type="button" class="ghost" id="copyMine">Mevcut dağılımımı kopyala</button></span><span></span></div>
+    <div id="orderMsg" class="sub"></div>
+  </form>
+</section>
+
+<section class="grid g2">
+  <div class="card"><h2>İşlem geçmişi — Bot</h2><table id="botTrades"></table></div>
+  <div class="card"><h2>İşlem geçmişi — Sen</h2><table id="userTrades"></table></div>
+</section>
+
+<section class="card">
+  <h2>Geçmiş testi (backtest) — bot bu kurallarla 2015–2025'te ne yapardı?</h2>
+  <div class="sub" id="btNote"></div>
+  <div class="legend" id="btLegend"></div>
+  <div class="chart"><canvas id="btChart"></canvas></div>
+  <h3>Sonuçlar</h3>
+  <table id="btTable"></table>
+  <details><summary>Dürüstlük notları ve sınırlamalar</summary><div class="sub" id="caveats"></div></details>
+</section>
+
+<footer class="sub">Eğitim amaçlı sanal portföy; yatırım tavsiyesi değildir. Kod: <a id="repoLink" href="#">GitHub</a></footer>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const tl = (x) => x == null ? "–" : x.toLocaleString("tr-TR", {maximumFractionDigits: 0}) + " ₺";
+const pct = (x, d = 1) => x == null ? "–" : (x * 100).toLocaleString("tr-TR", {minimumFractionDigits: d, maximumFractionDigits: d}) + "%";
+const sgn = (x) => x == null ? "" : (x >= 0 ? "pos" : "neg");
+const ORDER = ["TL_CASH","BIST30","SP500","NASDAQ","GOLD","UST","USD"];
+let S, liveOrders = [];
+
+const SERIES = () => [
+  {key: "bot", name: "Bot", color: css("--bot")},
+  {key: "user", name: "Sen", color: css("--user")},
+  {key: "TL Mevduat", name: "TL Mevduat", color: css("--cash"), dash: true},
+  {key: "BIST 30", name: "BIST 30", color: css("--bist")},
+  {key: "S&P 500 (TL)", name: "S&P 500 (TL)", color: css("--spx")},
+];
+const pick = (k) => k === "bot" ? S.bot : k === "user" ? S.user : S.benchmarks[k];
+
+function tiles() {
+  $("tiles").innerHTML = SERIES().map(s => {
+    const p = pick(s.key), r = p.stats.total_return;
+    return `<div class="tile" style="--c:${s.color}"><div class="lbl">${s.name}</div>
+      <div class="val">${tl(p.value)}</div>
+      <div class="chg ${sgn(r)}">${r >= 0 ? "+" : ""}${pct(r, 2)} <span class="sub">başlangıçtan beri</span></div>
+      <div class="sub">en büyük düşüş ${pct(p.stats.max_drawdown)}</div></div>`;
+  }).join("");
+}
+
+function lineChart(canvas, datasets, opts = {}) {
+  return new Chart(canvas, {
+    type: "line",
+    data: {datasets},
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false, parsing: false,
+      interaction: {mode: "index", intersect: false},
+      plugins: {legend: {display: false}, tooltip: {callbacks: {label: (c) => ` ${c.dataset.label}: ${opts.fmt ? opts.fmt(c.parsed.y) : c.parsed.y}`}}},
+      scales: {
+        x: {type: "category", labels: datasets[0].data.map(d => d.x), ticks: {maxTicksLimit: 8, color: css("--ink2")}, grid: {display: false}},
+        y: {type: opts.log ? "logarithmic" : "linear", ticks: {color: css("--ink2"), callback: opts.tick}, grid: {color: css("--line")}},
+      },
+      elements: {point: {radius: 0, hoverRadius: 4}, line: {borderWidth: 2, tension: 0}},
+    },
+  });
+}
+const ds = (label, series, color, dash, transform = (v) => v) => ({
+  label, borderColor: color, backgroundColor: color, borderDash: dash ? [5, 4] : [],
+  data: series.dates.map((d, i) => ({x: d, y: transform(series.values[i])})),
+});
+const legend = (el, items) => el.innerHTML = items.map(s => `<span class="${s.dash ? "dash" : ""}" style="--c:${s.color}">${s.name}</span>`).join("");
+
+function charts() {
+  legend($("legend"), SERIES());
+  lineChart($("valueChart"), SERIES().map(s => ds(s.name, pick(s.key).series, s.color, s.dash)), {fmt: tl, tick: (v) => (v/1000).toFixed(0) + "k"});
+  lineChart($("ddChart"), SERIES().map(s => ds(s.name, pick(s.key).drawdown, s.color, s.dash)), {fmt: (v) => pct(v), tick: (v) => pct(v, 0)});
+}
+
+function signal() {
+  const g = S.signal, A = S.meta.assets;
+  const elig = g.table.filter(r => r.eligible).map(r => A[r.asset]);
+  const cash = g.table[0].cash_1y;
+  $("signalNote").innerHTML = elig.length
+    ? `<div class="note">${g.date} kapanışına göre son 1 yılda TL mevduatı (${pct(cash)}) geçen varlıklar: <b>${elig.join(", ")}</b>. Bot bunlara düşük oynaklık = yüksek ağırlık mantığıyla dağıtıyor; portföy oynaklığı %${(S.meta.model.vol_target*100).toFixed(0)} hedefini aşarsa fazlası TL nakitte kalıyor.</div>`
+    : `<div class="note warn">${g.date} kapanışına göre <b>hiçbir varlık son 1 yılda TL mevduatı (${pct(cash)}) geçemedi</b>, bu yüzden bot tamamen TL nakitte. Bir varlık mevduatı geçtiğinde bot otomatik olarak ona geçecek.</div>`;
+  $("signalTable").innerHTML = `<tr><th>Varlık</th><th>Son 1 yıl (TL)</th><th>Oynaklık (3 ay)</th><th>Mevduatı geçti mi?</th><th>Hedef</th></tr>` +
+    g.table.map(r => `<tr><td>${A[r.asset]}</td><td class="${sgn(r.trend_1y)}">${pct(r.trend_1y)}</td><td>${pct(r.vol_3m)}</td>
+      <td><span class="pill ${r.eligible ? "yes" : "no"}">${r.eligible ? "evet" : "hayır"}</span></td><td>${pct(r.target)}</td></tr>`).join("") +
+    `<tr><td>${A.TL_CASH}</td><td>${pct(cash)}</td><td>–</td><td>–</td><td><b>${pct(g.target.TL_CASH)}</b></td></tr>`;
+  const m = S.meta.model;
+  $("rules").innerHTML = `<ol>
+    <li><b>Trend filtresi:</b> Bir varlık, son ${m.trend_lookback} işlem gününde (≈1 yıl) TL bazında politika faizini geçtiyse portföye alınabilir.</li>
+    <li><b>Risk bütçesi:</b> Uygun varlıklara oynaklıklarıyla ters orantılı ağırlık verilir (son ${m.vol_lookback} gün), varlık başına en fazla %${m.max_weight*100}.</li>
+    <li><b>Volatilite hedefi:</b> Beklenen portföy oynaklığı yıllık %${m.vol_target*100}'i aşarsa riskli kısım küçültülür, kalan TL nakitte durur.</li>
+    <li><b>(s,S) bandı:</b> Karar haftada bir (haftanın son işlem günü) verilir; bir ağırlık hedeften ${m.band*100} puandan fazla saptıysa portföy hedefe çekilir. Envanter teorisindeki (s,S) politikasının karşılığı: işlem maliyeti = sipariş maliyeti.</li>
+    <li><b>İşlem zamanı:</b> Karar kapanışta verilir, işlem ertesi işlem gününün kapanışında yapılır.</li></ol>`;
+}
+
+function positions() {
+  const A = S.meta.assets, b = S.bot.weights, u = S.user.weights;
+  $("posTable").innerHTML = `<tr><th>Varlık</th><th>Bot</th><th>Sen</th><th>Günlük değişim (TL)</th></tr>` +
+    ORDER.map(k => `<tr><td>${A[k]}</td><td>${pct(b[k] || 0)}</td><td>${pct(u[k] || 0)}</td><td class="${sgn(S.prices[k].chg_1d)}">${pct(S.prices[k].chg_1d, 2)}</td></tr>`).join("");
+  const pend = [];
+  if (S.bot.pending) pend.push(`<b>Bot</b> bir sonraki kapanışta şu dağılıma geçecek: ${fmtW(S.bot.pending)}`);
+  const up = liveOrders.length ? pendingFromLive() : (S.user.pending_orders || []);
+  up.forEach(o => pend.push(`<b>Senin bekleyen emrin</b> (${new Date(o.submitted_at).toLocaleString("tr-TR")}): ${fmtW(o.weights, true)}`));
+  $("pendingBox").innerHTML = pend.length ? pend.map(p => `<div class="note">${p}</div>`).join("") : "Bekleyen emir yok.";
+}
+const fmtW = (w, isPct) => Object.entries(w).filter(([, v]) => v > 0).map(([k, v]) => `${S.meta.assets[k]} ${isPct ? v.toFixed(0) + "%" : pct(v, 0)}`).join(", ");
+function pendingFromLive() {
+  const done = new Set((S.user.orders || []).filter(o => o.status !== "pending").map(o => o.id));
+  const p = liveOrders.filter(o => !done.has(o.id));
+  return p.length ? [p[p.length - 1]] : [];
+}
+
+function trades(el, list) {
+  if (!list.length) { el.innerHTML = `<tr><td class="sub">Henüz işlem yok.</td></tr>`; return; }
+  el.innerHTML = `<tr><th>Tarih</th><th>Yeni dağılım</th><th>Devir</th><th>Maliyet</th></tr>` +
+    list.map(t => `<tr><td>${t.date}</td><td style="text-align:left">${fmtW(t.target)}</td><td>${pct(t.turnover, 0)}</td><td>${tl(t.cost)}</td></tr>`).join("");
+}
+
+function orderForm() {
+  $("orderRows").innerHTML = ORDER.map(k => `<div class="row"><label for="w_${k}">${S.meta.assets[k]} <span class="sub">(maliyet ${S.meta.cost_bps[k]} bps)</span></label><input id="w_${k}" type="number" min="0" max="100" step="1" value="0"></div>`).join("");
+  const upd = () => { const s = ORDER.reduce((a, k) => a + (+$("w_" + k).value || 0), 0); $("sum").textContent = s + "%"; $("sum").className = Math.abs(s - 100) < 0.5 ? "pos" : "neg"; };
+  ORDER.forEach(k => $("w_" + k).addEventListener("input", upd));
+  const fill = (w) => { ORDER.forEach(k => $("w_" + k).value = Math.round((w[k] || 0) * 100)); fix(); upd(); };
+  const fix = () => { const s = ORDER.reduce((a, k) => a + (+$("w_" + k).value || 0), 0); if (s !== 100) $("w_TL_CASH").value = Math.max(0, +$("w_TL_CASH").value + 100 - s); };
+  $("copyBot").onclick = () => fill(S.signal.target);
+  $("copyMine").onclick = () => fill(S.user.weights);
+  fill(S.user.weights);
+  $("orderForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const weights = {}; ORDER.forEach(k => { const v = +$("w_" + k).value || 0; if (v > 0) weights[k] = v; });
+    $("orderMsg").textContent = "Gönderiliyor…";
+    try {
+      const r = await fetch("/api/orders", {method: "POST", headers: {"content-type": "application/json"},
+        body: JSON.stringify({password: $("pw").value, weights, note: $("note").value})});
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || r.status);
+      $("orderMsg").innerHTML = `<span class="pos">Emir kaydedildi.</span> Bir sonraki işlem gününün kapanışında gerçekleşecek; pano her hafta içi gece güncellenir.`;
+      $("pw").value = ""; await loadOrders(); positions();
+    } catch (err) { $("orderMsg").innerHTML = `<span class="neg">Hata: ${err.message}</span>`; }
+  };
+}
+
+function backtest() {
+  const B = S.backtest; if (!B) { $("btNote").textContent = "Backtest henüz hesaplanmadı."; return; }
+  const cols = [["Bot", css("--bot")], ["Eşit ağırlık (6 varlık)", css("--user")], ["TL Mevduat", css("--cash"), true], ["BIST 30", css("--bist")], ["S&P 500 (TL)", css("--spx")]];
+  legend($("btLegend"), cols.map(([n, c, d]) => ({name: n, color: c, dash: d})));
+  lineChart($("btChart"), cols.map(([n, c, d]) => ds(n, B.curves[n], c, d)), {log: true, fmt: (v) => v.toFixed(0), tick: (v) => [100, 200, 500, 1000, 2000, 5000, 10000].includes(v) ? v : ""});
+  const per = {dev: "Geliştirme 2015–2020", holdout: "Test (holdout) 2021–2025"};
+  let h = `<tr><th>Dönem / strateji</th><th>Yıllık getiri (TL)</th><th>Yıllık getiri (USD)</th><th>Oynaklık</th><th>Sharpe</th><th>En büyük düşüş</th><th>Yıllık devir</th></tr>`;
+  for (const [p, label] of Object.entries(per)) {
+    h += `<tr><td colspan="7"><b>${label}</b></td></tr>`;
+    for (const [n, s] of Object.entries(B.periods[p]))
+      h += `<tr><td>${n}</td><td>${pct(s.cagr)}</td><td>${pct(s.cagr_usd)}</td><td>${pct(s.vol)}</td><td>${s.sharpe == null ? "–" : s.sharpe.toFixed(2)}</td><td>${pct(s.max_drawdown)}</td><td>${s.turnover_per_year == null ? "–" : s.turnover_per_year.toFixed(1) + "x"}</td></tr>`;
+  }
+  $("btTable").innerHTML = h;
+  $("btNote").innerHTML = `Tek ayarlanan parametre (rebalance bandı = ${pct(B.chosen_band, 1)}) sadece 2015–2020 verisiyle seçildi; 2021–2025 bu seçimden sonra test edildi. Grafik 100'den başlıyor, logaritmik eksen.`;
+  const v1 = B.v1_daily;
+  $("caveats").innerHTML = `<ul>
+    <li><b>Tasarım değişikliği:</b> İlk sürüm her gün karar veriyordu; geliştirme döneminde yılda ${v1.dev.turnover_per_year.toFixed(1)}x devir ve yüksek maliyet çıkınca haftalık karara geçildi. Bu değişiklik yapılmadan önce ilk sürümün test dönemi sonucu (yıllık ${pct(v1.holdout.cagr)} TL) görülmüştü; bu yüzden test dönemi tamamen "kör" değildir.</li>
+    <li><b>Botun avantajı risk kontrolünde, getiride değil:</b> Basit eşit ağırlıklı 6 varlık portföyü ve TL bazında S&P 500 daha yüksek getiri verdi; bot daha düşük oynaklık ve daha küçük düşüşle daha yüksek Sharpe sağladı.</li>
+    <li><b>TL nakit = politika faizi:</b> Gerçek mevduat/para piyasası getirisi stopaj ve banka marjı nedeniyle daha düşüktür.</li>
+    <li><b>Maliyetler varsayımdır</b> (${Object.entries(S.meta.cost_bps).map(([k, v]) => k + " " + v).join(", ")} bps); gerçek komisyon ve kur makası farklı olabilir. Vergi yok.</li>
+    <li><b>Fiyatlar:</b> Yahoo Finance gün sonu kapanışları; BIST 30 fiyat endeksi (temettü hariç), ABD ETF'leri temettü dahil.</li>
+    <li><b>Bir ay kısa:</b> 1 aylık kâr-zarar büyük ölçüde şanstır; strateji hakkında hüküm vermek için aylar gerekir.</li></ul>`;
+}
+
+async function loadOrders() {
+  try { const r = await fetch("/api/orders", {cache: "no-store"}); if (r.ok) liveOrders = (await r.json()).orders || []; } catch {}
+}
+
+(async () => {
+  S = await (await fetch("data/state.json", {cache: "no-store"})).json();
+  await loadOrders();
+  const m = S.meta;
+  $("meta").innerHTML = `Son kapanış: <b>${m.last_close}</b> · Başlangıç kararı: ${m.inception_decision} · Başlangıç sermayesi: ${tl(m.initial_capital)} · Politika faizi: %${m.policy_rate_pct} (${m.policy_rate_since}'den beri) · USD/TRY: ${m.usdtry.toFixed(2)} · Güncellendi: ${m.generated_utc} UTC`;
+  tiles(); charts(); signal(); positions(); trades($("botTrades"), S.bot.trades); trades($("userTrades"), S.user.trades); orderForm(); backtest();
+})();
+</script>
+</body></html>
