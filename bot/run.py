@@ -66,6 +66,7 @@ def build_state(prices, fx, rate, orders, with_backtest=True):
                       "vol_target": C.VOL_TARGET, "max_weight": C.MAX_WEIGHT,
                       "band": C.REBALANCE_BAND, "decision_freq": C.DECISION_FREQ},
         },
+        "fx": _series(fx.loc[d0:]),          # USD/TRY on the same dates as the live series
         "prices": {k: {"last": float(prices[k].iloc[-1]),
                        "chg_1d": float(prices[k].iloc[-1] / prices[k].iloc[-2] - 1)}
                    for k in C.ASSETS},
@@ -86,6 +87,8 @@ def build_state(prices, fx, rate, orders, with_backtest=True):
         rep["v1_daily"] = BT.v1_daily_report(hist, fx)
         rep["curves"] = {n: _series(v.loc[C.DEV[0]:] / v.loc[C.DEV[0]:].iloc[0] * 100, every=5)
                          for n, v in curves.items()}
+        idx = next(iter(curves.values())).loc[C.DEV[0]:].index
+        rep["fx_curve"] = _series(fx.reindex(idx), every=5)
         state["backtest"] = rep
     return _clean(state)
 
@@ -95,7 +98,8 @@ def main(with_backtest: bool | None = None):
     orders = P.fetch_orders()
     old = C.SITE_DATA / "state.json"
     if with_backtest is None:   # backtest is slow; recompute weekly (Fridays) or if missing
-        with_backtest = (not old.exists()) or dt.date.today().weekday() == 4
+        prev_bt = json.loads(old.read_text()).get("backtest", {}) if old.exists() else {}
+        with_backtest = (not prev_bt) or "fx_curve" not in prev_bt or dt.date.today().weekday() == 4
     state = build_state(prices, fx, rate, orders, with_backtest)
     if not with_backtest and old.exists():
         prev = json.loads(old.read_text())

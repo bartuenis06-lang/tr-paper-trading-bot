@@ -30,6 +30,9 @@ button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line
 .pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;border:1px solid var(--line)}
 .yes{color:var(--good);border-color:var(--good)}.no{color:var(--ink2)}
 details summary{cursor:pointer;color:var(--ink2)}
+.toggle{display:flex;gap:6px;align-items:center;margin:10px 0 2px;flex-wrap:wrap}
+.toggle button{background:transparent;color:var(--ink);border:1px solid var(--line);padding:5px 14px}
+.toggle button.on{background:var(--ink);color:var(--card);border-color:var(--ink)}
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--ink2);margin-bottom:6px}
 .legend span::before{content:"";display:inline-block;width:14px;height:3px;background:var(--c);margin-right:6px;vertical-align:middle}
 .legend span.dash::before{background:repeating-linear-gradient(90deg,var(--c) 0 4px,transparent 4px 7px)}
@@ -39,12 +42,16 @@ details summary{cursor:pointer;color:var(--ink2)}
 <header>
   <h1>Bot vs Sen <span class="sub">— çok varlıklı paper trading (sanal para)</span></h1>
   <div class="sub" id="meta">Yükleniyor…</div>
+  <div class="toggle" role="group" aria-label="Para birimi">
+    <button type="button" data-cur="TL" class="on">TL</button><button type="button" data-cur="USD">USD</button>
+    <span class="sub" id="curNote">Değerler TL cinsinden.</span>
+  </div>
 </header>
 
 <section class="grid g5" id="tiles"></section>
 
 <section class="card">
-  <h2>Portföy değeri (TL)</h2>
+  <h2 id="valTitle">Portföy değeri (TL)</h2>
   <div class="legend" id="legend"></div>
   <div class="chart"><canvas id="valueChart"></canvas></div>
   <h3>Zirveden düşüş</h3>
@@ -100,6 +107,10 @@ details summary{cursor:pointer;color:var(--ink2)}
 const $ = (id) => document.getElementById(id);
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const tl = (x) => x == null ? "–" : x.toLocaleString("tr-TR", {maximumFractionDigits: 0}) + " ₺";
+const usd = (x) => x == null ? "–" : "$" + x.toLocaleString("tr-TR", {maximumFractionDigits: 0});
+let CUR = "TL";
+const money = (x) => CUR === "USD" ? usd(x) : tl(x);
+const CHARTS = {};
 const pct = (x, d = 1) => x == null ? "–" : (x * 100).toLocaleString("tr-TR", {minimumFractionDigits: d, maximumFractionDigits: d}) + "%";
 const sgn = (x) => x == null ? "" : (x >= 0 ? "pos" : "neg");
 const ORDER = ["TL_CASH","BIST30","SP500","NASDAQ","GOLD","UST","USD"];
@@ -114,27 +125,63 @@ const SERIES = () => [
 ];
 const pick = (k) => k === "bot" ? S.bot : k === "user" ? S.user : S.benchmarks[k];
 
+// Convert a TRY series to USD using USD/TRY on the same dates (fx = TRY per 1 USD).
+function toCur(series, fx) {
+  if (CUR === "TL" || !fx) return series;
+  const m = new Map(fx.dates.map((d, i) => [d, fx.values[i]]));
+  let last = null;
+  const values = series.dates.map((d, i) => { const f = m.get(d) ?? last; last = f; return f ? series.values[i] / f : null; });
+  return {dates: series.dates, values};
+}
+const ddOf = (s) => { let peak = -Infinity; return {dates: s.dates, values: s.values.map(v => { peak = Math.max(peak, v); return v / peak - 1; })}; };
+const rebase = (s, base = 100) => ({dates: s.dates, values: s.values.map(v => v / s.values[0] * base)});
+const liveSeries = (key) => toCur(pick(key).series, S.fx);
+
 function tiles() {
   $("tiles").innerHTML = SERIES().map(s => {
-    const p = pick(s.key), r = p.stats.total_return;
+    const v = liveSeries(s.key), vals = v.values, last = vals[vals.length - 1];
+    const r = last / vals[0] - 1, dd = Math.min(...ddOf(v).values);
     return `<div class="tile" style="--c:${s.color}"><div class="lbl">${s.name}</div>
-      <div class="val">${tl(p.value)}</div>
+      <div class="val">${money(last)}</div>
       <div class="chg ${sgn(r)}">${r >= 0 ? "+" : ""}${pct(r, 2)} <span class="sub">başlangıçtan beri</span></div>
-      <div class="sub">en büyük düşüş ${pct(p.stats.max_drawdown)}</div></div>`;
+      <div class="sub">en büyük düşüş ${pct(dd)}</div></div>`;
   }).join("");
 }
 
+// Draws each line's name at its last point, nudged apart so labels never overlap.
+const endLabels = {
+  id: "endLabels",
+  afterDatasetsDraw(chart) {
+    const {ctx, chartArea} = chart;
+    const items = chart.data.datasets.map((d, i) => {
+      const pts = chart.getDatasetMeta(i).data; const p = pts[pts.length - 1];
+      return p ? {y: p.y, text: d.label, color: d.borderColor} : null;
+    }).filter(Boolean).sort((a, b) => a.y - b.y);
+    for (let i = 1; i < items.length; i++) items[i].y = Math.max(items[i].y, items[i - 1].y + 13);
+    ctx.save(); ctx.font = "12px system-ui, sans-serif"; ctx.textBaseline = "middle";
+    items.forEach(it => { ctx.fillStyle = it.color; ctx.fillRect(chartArea.right + 6, it.y - 1, 8, 2);
+      ctx.fillStyle = css("--ink"); ctx.fillText(it.text, chartArea.right + 18, it.y); });
+    ctx.restore();
+  },
+};
+
+const LOG_TICKS = new Set([1, 2, 5].flatMap(m => [1, 10, 100, 1000, 10000, 100000, 1000000].map(p => m * p)));
 function lineChart(canvas, datasets, opts = {}) {
-  return new Chart(canvas, {
+  if (CHARTS[canvas.id]) CHARTS[canvas.id].destroy();
+  return CHARTS[canvas.id] = new Chart(canvas, {
     type: "line",
     data: {datasets},
+    plugins: opts.endLabels ? [endLabels] : [],
     options: {
       responsive: true, maintainAspectRatio: false, animation: false, parsing: false,
+      layout: {padding: {right: opts.endLabels ? 150 : 8}},
       interaction: {mode: "index", intersect: false},
       plugins: {legend: {display: false}, tooltip: {callbacks: {label: (c) => ` ${c.dataset.label}: ${opts.fmt ? opts.fmt(c.parsed.y) : c.parsed.y}`}}},
       scales: {
         x: {type: "category", labels: datasets[0].data.map(d => d.x), ticks: {maxTicksLimit: 8, color: css("--ink2")}, grid: {display: false}},
-        y: {type: opts.log ? "logarithmic" : "linear", ticks: {color: css("--ink2"), callback: opts.tick}, grid: {color: css("--line")}},
+        y: {type: opts.log ? "logarithmic" : "linear", ticks: {color: css("--ink2"), autoSkip: false,
+             callback: opts.log ? (v) => LOG_TICKS.has(Math.round(v)) ? Math.round(v).toLocaleString("tr-TR") : null : opts.tick},
+           grid: {color: css("--line")}},
       },
       elements: {point: {radius: 0, hoverRadius: 4}, line: {borderWidth: 2, tension: 0}},
     },
@@ -148,8 +195,10 @@ const legend = (el, items) => el.innerHTML = items.map(s => `<span class="${s.da
 
 function charts() {
   legend($("legend"), SERIES());
-  lineChart($("valueChart"), SERIES().map(s => ds(s.name, pick(s.key).series, s.color, s.dash)), {fmt: tl, tick: (v) => (v/1000).toFixed(0) + "k"});
-  lineChart($("ddChart"), SERIES().map(s => ds(s.name, pick(s.key).drawdown, s.color, s.dash)), {fmt: (v) => pct(v), tick: (v) => pct(v, 0)});
+  $("valTitle").textContent = `Portföy değeri (${CUR === "USD" ? "USD" : "TL"})`;
+  const k = CUR === "USD" ? (v) => "$" + (v / 1000).toFixed(1) + "k" : (v) => (v / 1000).toFixed(0) + "k";
+  lineChart($("valueChart"), SERIES().map(s => ds(s.name, liveSeries(s.key), s.color, s.dash)), {fmt: money, tick: k, endLabels: true});
+  lineChart($("ddChart"), SERIES().map(s => ds(s.name, ddOf(liveSeries(s.key)), s.color, s.dash)), {fmt: (v) => pct(v), tick: (v) => pct(v, 0)});
 }
 
 function signal() {
@@ -223,7 +272,8 @@ function backtest() {
   const B = S.backtest; if (!B) { $("btNote").textContent = "Backtest henüz hesaplanmadı."; return; }
   const cols = [["Bot", css("--bot")], ["Eşit ağırlık (6 varlık)", css("--user")], ["TL Mevduat", css("--cash"), true], ["BIST 30", css("--bist")], ["S&P 500 (TL)", css("--spx")]];
   legend($("btLegend"), cols.map(([n, c, d]) => ({name: n, color: c, dash: d})));
-  lineChart($("btChart"), cols.map(([n, c, d]) => ds(n, B.curves[n], c, d)), {log: true, fmt: (v) => v.toFixed(0), tick: (v) => [100, 200, 500, 1000, 2000, 5000, 10000].includes(v) ? v : ""});
+  const btSeries = (n) => CUR === "USD" && B.fx_curve ? rebase(toCur(B.curves[n], B.fx_curve)) : B.curves[n];
+  lineChart($("btChart"), cols.map(([n, c, d]) => ds(n, btSeries(n), c, d)), {log: true, fmt: (v) => v.toFixed(0), endLabels: true});
   const per = {dev: "Geliştirme 2015–2020", holdout: "Test (holdout) 2021–2025"};
   let h = `<tr><th>Dönem / strateji</th><th>Yıllık getiri (TL)</th><th>Yıllık getiri (USD)</th><th>Oynaklık</th><th>Sharpe</th><th>En büyük düşüş</th><th>Yıllık devir</th></tr>`;
   for (const [p, label] of Object.entries(per)) {
@@ -232,7 +282,7 @@ function backtest() {
       h += `<tr><td>${n}</td><td>${pct(s.cagr)}</td><td>${pct(s.cagr_usd)}</td><td>${pct(s.vol)}</td><td>${s.sharpe == null ? "–" : s.sharpe.toFixed(2)}</td><td>${pct(s.max_drawdown)}</td><td>${s.turnover_per_year == null ? "–" : s.turnover_per_year.toFixed(1) + "x"}</td></tr>`;
   }
   $("btTable").innerHTML = h;
-  $("btNote").innerHTML = `Tek ayarlanan parametre (rebalance bandı = ${pct(B.chosen_band, 1)}) sadece 2015–2020 verisiyle seçildi; 2021–2025 bu seçimden sonra test edildi. Grafik 100'den başlıyor, logaritmik eksen.`;
+  $("btNote").innerHTML = `Tek ayarlanan parametre (rebalance bandı = ${pct(B.chosen_band, 1)}) sadece 2015–2020 verisiyle seçildi; 2021–2025 bu seçimden sonra test edildi. Grafik 100'den başlıyor, logaritmik eksen${CUR === "USD" ? ", USD bazında (her gün o günün kuruyla çevrildi)" : ", TL bazında"}.`;
   const v1 = B.v1_daily;
   $("caveats").innerHTML = `<ul>
     <li><b>Tasarım değişikliği:</b> İlk sürüm her gün karar veriyordu; geliştirme döneminde yılda ${v1.dev.turnover_per_year.toFixed(1)}x devir ve yüksek maliyet çıkınca haftalık karara geçildi. Bu değişiklik yapılmadan önce ilk sürümün test dönemi sonucu (yıllık ${pct(v1.holdout.cagr)} TL) görülmüştü; bu yüzden test dönemi tamamen "kör" değildir.</li>
@@ -252,6 +302,14 @@ async function loadOrders() {
   await loadOrders();
   const m = S.meta;
   $("meta").innerHTML = `Son kapanış: <b>${m.last_close}</b> · Başlangıç kararı: ${m.inception_decision} · Başlangıç sermayesi: ${tl(m.initial_capital)} · Politika faizi: %${m.policy_rate_pct} (${m.policy_rate_since}'den beri) · USD/TRY: ${m.usdtry.toFixed(2)} · Güncellendi: ${m.generated_utc} UTC`;
+  document.querySelectorAll(".toggle button").forEach(b => b.onclick = () => {
+    CUR = b.dataset.cur;
+    document.querySelectorAll(".toggle button").forEach(x => x.classList.toggle("on", x === b));
+    $("curNote").textContent = CUR === "USD"
+      ? "Değerler USD cinsinden: her gün o günün USD/TRY kuruyla çevrildi. İşlem tablosu ve emirler TL kalır."
+      : "Değerler TL cinsinden.";
+    tiles(); charts(); backtest();
+  });
   tiles(); charts(); signal(); positions(); trades($("botTrades"), S.bot.trades); trades($("userTrades"), S.user.trades); orderForm(); backtest();
 })();
 </script>
