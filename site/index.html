@@ -121,7 +121,7 @@ const SERIES = () => [
   {key: "user", name: "Sen", color: css("--user")},
   {key: "TL Mevduat", name: "TL Mevduat", color: css("--cash"), dash: true},
   {key: "BIST 30", name: "BIST 30", color: css("--bist")},
-  {key: "S&P 500 (TL)", name: "S&P 500 (TL)", color: css("--spx")},
+  {key: "S&P 500 (TL)", name: "S&P 500", color: css("--spx")},
 ];
 const pick = (k) => k === "bot" ? S.bot : k === "user" ? S.user : S.benchmarks[k];
 
@@ -270,10 +270,10 @@ function orderForm() {
 
 function backtest() {
   const B = S.backtest; if (!B) { $("btNote").textContent = "Backtest henüz hesaplanmadı."; return; }
-  const cols = [["Bot", css("--bot")], ["Eşit ağırlık (6 varlık)", css("--user")], ["TL Mevduat", css("--cash"), true], ["BIST 30", css("--bist")], ["S&P 500 (TL)", css("--spx")]];
-  legend($("btLegend"), cols.map(([n, c, d]) => ({name: n, color: c, dash: d})));
+  const cols = [["Bot", css("--bot")], ["Eşit ağırlık (6 varlık)", css("--user")], ["TL Mevduat", css("--cash"), true], ["BIST 30", css("--bist")], ["S&P 500 (TL)", css("--spx"), false, "S&P 500"]];
+  legend($("btLegend"), cols.map(([n, c, d, lbl]) => ({name: lbl || n, color: c, dash: d})));
   const btSeries = (n) => CUR === "USD" && B.fx_curve ? rebase(toCur(B.curves[n], B.fx_curve)) : B.curves[n];
-  lineChart($("btChart"), cols.map(([n, c, d]) => ds(n, btSeries(n), c, d)), {log: true, fmt: (v) => v.toFixed(0), endLabels: true});
+  lineChart($("btChart"), cols.map(([n, c, d, lbl]) => ds(lbl || n, btSeries(n), c, d)), {log: true, fmt: (v) => v.toFixed(0), endLabels: true});
   const per = {dev: "Geliştirme 2015–2020", holdout: "Test (holdout) 2021–2025"};
   let h = `<tr><th>Dönem / strateji</th><th>Yıllık getiri (TL)</th><th>Yıllık getiri (USD)</th><th>Oynaklık</th><th>Sharpe</th><th>En büyük düşüş</th><th>Yıllık devir</th></tr>`;
   for (const [p, label] of Object.entries(per)) {
@@ -298,7 +298,11 @@ async function loadOrders() {
 }
 
 (async () => {
-  S = await (await fetch("data/state.json", {cache: "no-store"})).json();
+  // Data comes straight from GitHub, so the nightly update needs NO Netlify deploy
+  // (each production deploy costs 15 of the free plan's 300 monthly credits).
+  const RAW = "https://raw.githubusercontent.com/bartuenis06-lang/tr-paper-trading-bot/main/site/data/state.json";
+  try { S = await (await fetch(RAW + "?t=" + Math.floor(Date.now() / 300000))).json(); }
+  catch { S = await (await fetch("data/state.json", {cache: "no-store"})).json(); }
   await loadOrders();
   const m = S.meta;
   $("meta").innerHTML = `Son kapanış: <b>${m.last_close}</b> · Başlangıç kararı: ${m.inception_decision} · Başlangıç sermayesi: ${tl(m.initial_capital)} · Politika faizi: %${m.policy_rate_pct} (${m.policy_rate_since}'den beri) · USD/TRY: ${m.usdtry.toFixed(2)} · Güncellendi: ${m.generated_utc} UTC`;

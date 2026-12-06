@@ -2,6 +2,10 @@
   publish = "site"
   functions = "netlify/functions"
   command = "echo 'static site, no build step'"
+  # Credit guard: every production deploy costs 15 credits (free plan: 300/month).
+  # Skip the deploy unless the dashboard code itself changed. The nightly bot only
+  # commits site/data/state.json, which the page reads from GitHub directly.
+  ignore = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- site/index.html netlify/ netlify.toml package.json"
 
 [functions]
   node_bundler = "esbuild"
