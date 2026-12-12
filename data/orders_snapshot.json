@@ -6,5 +6,14 @@
    "TL_CASH": 100
   },
   "note": ""
+ },
+ {
+  "id": "4113d756-f232-4a14-b5a5-fb6b97b18bfc",
+  "submitted_at": "2026-12-11T11:56:06.085Z",
+  "weights": {
+   "TL_CASH": 85,
+   "BIST30": 15
+  },
+  "note": "Bist30 bu hafta iyi kazandırdı haftaya da güzel olur gibi grafikler"
  }
 ]
