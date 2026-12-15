@@ -15,5 +15,23 @@
    "BIST30": 15
   },
   "note": "Bist30 bu hafta iyi kazandırdı haftaya da güzel olur gibi grafikler"
+ },
+ {
+  "id": "d61cd4f8-43cd-4272-877c-0cbfbb6b6964",
+  "submitted_at": "2026-12-12T21:04:46.396Z",
+  "weights": {
+   "TL_CASH": 100
+  },
+  "note": ""
+ },
+ {
+  "id": "fcc18905-9459-4119-a8b3-0145122f3be2",
+  "submitted_at": "2026-12-14T18:18:23.043Z",
+  "weights": {
+   "TL_CASH": 35,
+   "BIST30": 50,
+   "NASDAQ": 15
+  },
+  "note": "bist iyi gidiyor"
  }
 ]
