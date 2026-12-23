@@ -33,5 +33,15 @@
    "NASDAQ": 15
   },
   "note": "bist iyi gidiyor"
+ },
+ {
+  "id": "965462d0-a300-48a7-82f3-01c9676f661d",
+  "submitted_at": "2026-12-22T08:24:57.303Z",
+  "weights": {
+   "TL_CASH": 34,
+   "BIST30": 50,
+   "NASDAQ": 16
+  },
+  "note": ""
  }
 ]
